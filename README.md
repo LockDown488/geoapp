@@ -1,182 +1,325 @@
-# Geo Points Backend (Django + DRF)
+# Geo Points API
 
-Backend-приложение на Django для работы с географическими точками и сообщениями. Реализует REST API для создания точек на карте, обмена сообщениями и поиска контента в заданном радиусе от указанных координат.
+REST API для работы с географическими точками и сообщениями, связанными с ними.
 
-Проект выполнен в рамках тестового задания.
+## Описание
 
----
+API позволяет:
+- Создавать географические точки с координатами
+- Создавать сообщения, привязанные к точкам
+- Искать точки в радиусе от заданных координат
+- Искать сообщения в радиусе от заданных координат
 
-## 🧱 Технический стек
+## Технологии
 
-* Python 3.10+
-* Django 5.x
-* Django REST Framework (DRF)
-* SQLite (для простоты запуска)
-* drf-spectacular (OpenAPI / Swagger)
+- Python 3.11+
+- Django 5.2.9
+- Django REST Framework 3.16.1
+- GeoDjango (django.contrib.gis)
+- PostgreSQL 15+ с расширением PostGIS
+- drf-spectacular 0.29.0 (OpenAPI/Swagger документация)
 
-> ⚠️ GeoDjango / PostGIS **не используются** в текущей версии. Геопоиск реализован через математический расчёт расстояний (формула Хаверсина). Архитектура позволяет заменить реализацию на GeoDjango при необходимости.
+## Установка и запуск
 
----
+### 1. Клонирование репозитория
 
-## 🚀 Запуск проекта
+```bash
+git clone <repository-url>
+cd geoapp
+```
 
-### 1. Клонирование и установка зависимостей
+### 2. Создание виртуального окружения
 
 ```bash
 python -m venv venv
-source venv/bin/activate
+source venv/bin/activate  # Linux/macOS
+# или
+venv\Scripts\activate  # Windows
+```
+
+### 3. Установка зависимостей
+
+```bash
 pip install -r requirements.txt
 ```
 
-### 2. Применение миграций
+### 4. Настройка PostgreSQL и PostGIS
+
+#### Установка PostgreSQL и PostGIS
+
+**Ubuntu/Debian:**
+```bash
+sudo apt-get update
+sudo apt-get install postgresql postgresql-contrib postgis
+```
+
+**macOS (с Homebrew):**
+```bash
+brew install postgresql postgis
+```
+
+**Windows:**
+Скачайте и установите PostgreSQL с официального сайта postgresql.org, затем установите PostGIS через Application Stack Builder.
+
+#### Создание базы данных
+
+```bash
+# Войдите в PostgreSQL
+sudo -u postgres psql
+
+# Создайте базу данных
+CREATE DATABASE geoapp;
+
+# Создайте пользователя (опционально)
+CREATE USER geouser WITH PASSWORD 'geopassword';
+
+# Дайте права пользователю
+GRANT ALL PRIVILEGES ON DATABASE geoapp TO geouser;
+
+# Подключитесь к базе данных
+\c geoapp
+
+# Добавьте расширение PostGIS
+CREATE EXTENSION postgis;
+
+# Проверьте версию PostGIS
+SELECT PostGIS_version();
+
+# Выйдите из PostgreSQL
+\q
+```
+
+#### Настройка подключения в settings.py
+
+Убедитесь, что в файле `geoapp/settings.py` указаны правильные настройки:
+
+```python
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.contrib.gis.db.backends.postgis',
+        'NAME': 'geoapp',
+        'USER': 'postgres',  # или ваш пользователь
+        'PASSWORD': 'your_password',
+        'HOST': 'localhost',
+        'PORT': '5432',
+    }
+}
+```
+
+GeoDjango должен быть добавлен в INSTALLED_APPS:
+
+```python
+INSTALLED_APPS = [
+    'django.contrib.admin',
+    'django.contrib.auth',
+    'django.contrib.contenttypes',
+    'django.contrib.sessions',
+    'django.contrib.messages',
+    'django.contrib.staticfiles',
+    'django.contrib.gis',  # GeoDjango
+    'rest_framework',
+    'drf_spectacular',
+    'points',
+]
+```
+
+### 5. Применение миграций
 
 ```bash
 python manage.py migrate
 ```
 
-### 3. Создание суперпользователя
+Миграции создадут таблицы для моделей Point, Message и стандартной модели User с поддержкой геопространственных данных PostGIS.
+
+### 6. Создание суперпользователя
 
 ```bash
 python manage.py createsuperuser
 ```
 
-### 4. Запуск сервера
+Введите username и пароль, эти данные понадобятся для авторизации в API и в админке.
+
+### 7. Запуск сервера
 
 ```bash
 python manage.py runserver
 ```
 
-Приложение будет доступно по адресу:
+После запуска сервер будет доступен по адресу `http://127.0.0.1:8000/`.
 
-```
-http://127.0.0.1:8000/
-```
+## Документация API
 
----
+Для документации используется drf-spectacular.
 
-## 🔐 Авторизация
+Доступные URL:
+- Swagger UI: `http://127.0.0.1:8000/api/docs/`
+- ReDoc: `http://127.0.0.1:8000/api/redoc/`
+- OpenAPI schema (JSON): `http://127.0.0.1:8000/api/schema/`
 
-Все API эндпоинты защищены и требуют авторизации.
+## Аутентификация и права доступа
 
-Поддерживаются:
+В проекте настроена аутентификация:
+- SessionAuthentication
+- BasicAuthentication
 
-* Session Authentication (через Django Admin)
-* Basic Authentication (для curl / Postman)
+Разрешения по умолчанию: `IsAuthenticated`, то есть все эндпоинты API доступны только авторизованным пользователям.
 
-Для тестирования через Swagger необходимо нажать кнопку **Authorize** и ввести логин/пароль пользователя.
+Пользователи создаются администратором через:
+- команду `createsuperuser`
+- панель Django Admin `http://127.0.0.1:8000/admin/`
 
----
+## Эндпоинты
 
-## 📖 API Документация (Swagger / OpenAPI)
+### 1. Создание точки
 
-Swagger UI:
+**URL:** `POST /api/points/`  
+**Требуется авторизация:** да
 
-```
-http://127.0.0.1:8000/api/docs/
-```
-
-OpenAPI schema (JSON):
-
-```
-http://127.0.0.1:8000/api/schema/
-```
-
----
-
-## 📌 Основные эндпоинты
-
-### 1️⃣ Создание точки
-
-**POST** `/api/points/`
-
+**Тело запроса:**
 ```json
 {
-  "name": "Test Point",
-  "latitude": 55.751244,
-  "longitude": 37.618423
+  "name": "Красная площадь",
+  "latitude": 55.7539,
+  "longitude": 37.6208
 }
 ```
 
-Текущий пользователь автоматически назначается владельцем точки.
+**Пример ответа (201 Created):**
+```json
+{
+  "id": 1,
+  "name": "Красная площадь",
+  "latitude": 55.7539,
+  "longitude": 37.6208,
+  "owner": 1,
+  "created_at": "2026-01-08T16:30:00Z"
+}
+```
 
----
+### 2. Поиск точек в радиусе
 
-### 2️⃣ Создание сообщения к точке
+**URL:** `GET /api/points/search/`  
+**Требуется авторизация:** да
 
-**POST** `/api/points/messages/`
+**Параметры запроса:**
+- `latitude` — широта центра поиска (обязательный)
+- `longitude` — долгота центра поиска (обязательный)
+- `radius` — радиус поиска в километрах (обязательный)
 
+**Пример запроса:**
+```
+GET /api/points/search/?latitude=55.7539&longitude=37.6208&radius=10
+```
+
+**Пример ответа (200 OK):**
+```json
+[
+  {
+    "id": 1,
+    "name": "Красная площадь",
+    "latitude": 55.7539,
+    "longitude": 37.6208,
+    "owner": 1,
+    "created_at": "2026-01-08T16:30:00Z",
+    "distance": 0.0
+  },
+  {
+    "id": 2,
+    "name": "Парк Горького",
+    "latitude": 55.7304,
+    "longitude": 37.6016,
+    "owner": 1,
+    "created_at": "2026-01-08T16:35:00Z",
+    "distance": 3.2
+  }
+]
+```
+
+### 3. Создание сообщения
+
+**URL:** `POST /api/points/messages/`  
+**Требуется авторизация:** да
+
+**Тело запроса:**
 ```json
 {
   "point": 1,
-  "text": "Сообщение к точке"
+  "text": "Отличное место для прогулки!"
 }
 ```
 
-Автор сообщения определяется из контекста авторизации.
-
----
-
-### 3️⃣ Поиск точек в радиусе
-
-**GET** `/api/points/search/`
-
-Query-параметры:
-
-* `latitude` — широта
-* `longitude` — долгота
-* `radius` — радиус поиска в километрах
-
-Пример:
-
-```
-/api/points/search/?latitude=55.75&longitude=37.61&radius=10
+**Пример ответа (201 Created):**
+```json
+{
+  "id": 1,
+  "point": 1,
+  "author": 1,
+  "text": "Отличное место для прогулки!",
+  "created_at": "2026-01-08T16:40:00Z"
+}
 ```
 
----
+### 4. Поиск сообщений в радиусе
 
-### 4️⃣ Поиск сообщений в радиусе
+**URL:** `GET /api/points/messages/search/`  
+**Требуется авторизация:** да
 
-**GET** `/api/messages/search/`
+**Параметры запроса:**
+- `latitude` — широта центра поиска (обязательный)
+- `longitude` — долгота центра поиска (обязательный)
+- `radius` — радиус поиска в километрах (обязательный)
 
-Query-параметры аналогичны поиску точек:
-
+**Пример запроса:**
 ```
-/api/messages/search/?latitude=55.75&longitude=37.61&radius=10
+GET /api/points/messages/search/?latitude=55.7539&longitude=37.6208&radius=10
 ```
 
-Возвращаются сообщения, связанные с точками, попадающими в указанный радиус.
+**Пример ответа (200 OK):**
+```json
+[
+  {
+    "id": 1,
+    "point": 1,
+    "point_name": "Красная площадь",
+    "point_latitude": 55.7539,
+    "point_longitude": 37.6208,
+    "author": 1,
+    "text": "Отличное место для прогулки!",
+    "created_at": "2026-01-08T16:40:00Z",
+    "distance": 0.0
+  },
+  {
+    "id": 2,
+    "point": 2,
+    "point_name": "Парк Горького",
+    "point_latitude": 55.7304,
+    "point_longitude": 37.6016,
+    "author": 1,
+    "text": "Красиво весной",
+    "created_at": "2026-01-08T16:45:00Z",
+    "distance": 3.2
+  }
+]
+```
+## Запуск тестов
+В проекте можно добавить и запускать тесты для проверки логики API:
 
----
+```bash
+python manage.py test points
+```
 
-## 🧠 Архитектурные решения
+Команда выполнит тесты приложения в файле points/tests.py.
 
-* Проект разделён на Django **project** (`geoapp`) и приложение **app** (`points`)
-* Бизнес-логика изолирована внутри приложения
-* Авторизация реализована через встроенную модель пользователя Django (`django.contrib.auth.models.User`)
-* Геопоиск реализован через формулу Хаверсина (O(n))
+## Примечания
 
----
+- Все эндпоинты требуют авторизации (Basic Auth или Session Auth)
+- Проект использует GeoDjango и PostGIS для работы с геопространственными данными
+- Координаты хранятся в формате POINT с использованием PointField
+- Поиск в радиусе выполняется через GeoDjango
+- Радиус поиска указывается в километрах
+- Расстояния в ответах вычисляются автоматически через PostGIS
+- При создании точки/сообщения автоматически подставляется текущий авторизованный пользователь
 
-## 🗺️ Возможные улучшения
+## Лицензия
 
-* Подключение PostgreSQL + PostGIS
-* Использование GeoDjango (`PointField`, spatial queries)
-* Оптимизация поиска с помощью индексов
-* Добавление unit-тестов (pytest / Django TestCase)
-
----
-
-## 📎 Примечания
-
-Проект ориентирован на демонстрацию:
-
-* корректной архитектуры Django + DRF
-* работы с REST API
-* авторизации
-* географического поиска
-
----
-
-## 👤 Автор
-
-Тестовое задание выполнено в учебных целях.
+MIT
