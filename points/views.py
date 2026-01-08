@@ -1,3 +1,6 @@
+from django.contrib.gis.geos import Point as GEOSPoint
+from django.contrib.gis.measure import D
+from django.contrib.gis.db.models.functions import Distance
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from rest_framework import generics
@@ -5,7 +8,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .utils import haversine
 from .models import Point, Message
 from .serializers import PointSerializer, MessageSerializer
 
@@ -18,13 +20,15 @@ class PointCreateView(generics.CreateAPIView):
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
 
+
 class MessageCreateView(generics.CreateAPIView):
     queryset = Message.objects.all()
     serializer_class = MessageSerializer
     permission_classes = [IsAuthenticated]
 
     def perform_create(self, serializer):
-        serializer.save(owner=self.request.user)
+        serializer.save(author=self.request.user)
+
 
 @extend_schema(
     parameters=[
@@ -65,21 +69,18 @@ class PointSearchView(APIView):
                 status=400,
             )
 
-        points = Point.objects.all()
-        result = []
+        user_location = GEOSPoint(longitude, latitude, srid=4326)
 
-        for point in points:
-            distance = haversine(
-                latitude,
-                longitude,
-                point.latitude,
-                point.longitude,
-            )
-            if distance <= radius:
-                result.append(point)
+        # Используем GeoDjango для поиска по расстоянию
+        points = Point.objects.filter(
+            location__distance_lte=(user_location, D(km=radius))
+        ).annotate(
+            distance=Distance('location', user_location)
+        ).order_by('distance')
 
-        serializer = PointSerializer(result, many=True)
+        serializer = PointSerializer(points, many=True)
         return Response(serializer.data)
+
 
 @extend_schema(
     parameters=[
@@ -120,19 +121,13 @@ class MessageSearchView(APIView):
                 status=400,
             )
 
-        messages = Message.objects.select_related("point").all()
-        result = []
+        user_location = GEOSPoint(longitude, latitude, srid=4326)
 
-        for message in messages:
-            point = message.point
-            distance = haversine(
-                latitude,
-                longitude,
-                point.latitude,
-                point.longitude,
-            )
-            if distance <= radius:
-                result.append(message)
+        messages = Message.objects.select_related("point").filter(
+            point__location__distance_lte=(user_location, D(km=radius))
+        ).annotate(
+            distance=Distance('point__location', user_location)
+        ).order_by('distance')
 
-        serializer = MessageSerializer(result, many=True)
+        serializer = MessageSerializer(messages, many=True)
         return Response(serializer.data)
